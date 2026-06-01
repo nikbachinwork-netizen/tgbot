@@ -138,6 +138,7 @@ async def _send_track(message: Message, profile_key: str) -> None:
             "no_warnings": True,
             "noplaylist": True,
             "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
+            **({"cookiefile": COOKIES_PATH} if COOKIES_PATH else {}),
         }
 
         loop = asyncio.get_event_loop()
@@ -611,7 +612,22 @@ async def unknown_command(message: Message):
     )
 
 
+COOKIES_PATH: str | None = None
+
+
+def _setup_cookies() -> str | None:
+    content = os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if not content:
+        return None
+    path = "/tmp/yt_cookies.txt"
+    with open(path, "w") as f:
+        f.write(content)
+    return path
+
+
 async def main():
+    global COOKIES_PATH
+    COOKIES_PATH = _setup_cookies()
     init_db()
     dp.message.middleware(UserTrackerMiddleware())
     await bot.set_my_commands([
