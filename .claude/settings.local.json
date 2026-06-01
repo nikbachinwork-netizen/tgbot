@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(/Users/nikitamyatov/Desktop/tgbot/venv/bin/pip install *)"
+    ]
+  }
+}

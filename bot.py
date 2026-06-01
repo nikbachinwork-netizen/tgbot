@@ -132,12 +132,12 @@ async def _send_track(message: Message, profile_key: str) -> None:
     tmpdir = tempfile.mkdtemp()
     try:
         ydl_opts = {
-            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "format": "bestaudio/best",
             "outtmpl": os.path.join(tmpdir, "track.%(ext)s"),
-            "default_search": "ytsearch1",
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
+            "extract_flat": False,
         }
 
         loop = asyncio.get_event_loop()
@@ -535,7 +535,7 @@ async def cmd_pray(message: Message):
         username=message.from_user.username or "",
         full_name=message.from_user.full_name,
     )
-    await message.reply(
+    await message.answer(
         f"Спасибо за молитву, беседа не забудет тебя {E_CAT}",
         parse_mode="HTML",
     )
