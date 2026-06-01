@@ -1,6 +1,7 @@
+import os
 import sqlite3
 
-DB_PATH = "reputation.db"
+DB_PATH = os.environ.get("DB_PATH", "reputation.db")
 STARTING_REPUTATION = 50
 
 
