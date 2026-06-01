@@ -140,7 +140,6 @@ async def _send_track(message: Message, profile_key: str) -> None:
             "no_warnings": True,
             "noplaylist": True,
             "extractor_args": {"youtube": {"player_client": ["ios"]}},
-            **({"cookiefile": COOKIES_PATH} if COOKIES_PATH else {}),
         }
 
         loop = asyncio.get_event_loop()
@@ -283,13 +282,13 @@ async def handle_reputation(message: Message):
         delta=delta,
     )
 
+    sign = "+" if delta > 0 else ""
     if immune:
         await message.reply(
             f"🛡 <b>{target.full_name}</b> неприкосновенен. Попытка отклонена. Репутация +100 → <b>{new_rep}</b>",
             parse_mode="HTML",
         )
     else:
-        sign = "+" if delta > 0 else ""
         await message.reply(
             f"{'⬆️' if delta > 0 else '⬇️'} <b>{target.full_name}</b>: репутация {sign}{delta} → <b>{new_rep}</b>",
             parse_mode="HTML",
@@ -614,22 +613,7 @@ async def unknown_command(message: Message):
     )
 
 
-COOKIES_PATH: str | None = None
-
-
-def _setup_cookies() -> str | None:
-    content = os.environ.get("YOUTUBE_COOKIES", "").strip()
-    if not content:
-        return None
-    path = "/tmp/yt_cookies.txt"
-    with open(path, "w") as f:
-        f.write(content)
-    return path
-
-
 async def main():
-    global COOKIES_PATH
-    COOKIES_PATH = _setup_cookies()
     init_db()
     dp.message.middleware(UserTrackerMiddleware())
     await bot.set_my_commands([
