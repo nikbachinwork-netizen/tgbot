@@ -137,7 +137,7 @@ async def _send_track(message: Message, profile_key: str) -> None:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
-            "extract_flat": False,
+            "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
         }
 
         loop = asyncio.get_event_loop()
@@ -161,8 +161,13 @@ async def _send_track(message: Message, profile_key: str) -> None:
             caption=f"🎧 {p['name']} — {p['vibe']}",
         )
     except Exception as e:
-        logging.error("Ошибка загрузки трека: %s", e)
-        await message.reply(f"{E_CAT} Не удалось скачать трек: {track}", parse_mode="HTML")
+        logging.error("Ошибка загрузки трека '%s': %s", track, e, exc_info=True)
+        from urllib.parse import quote_plus
+        url = f"https://music.youtube.com/search?q={quote_plus(track)}"
+        await message.reply(
+            f"{E_CAT} Не удалось скачать трек, вот ссылка:\n<b>{track}</b>\n🔎 {url}",
+            parse_mode="HTML",
+        )
     finally:
         await wait.delete()
         shutil.rmtree(tmpdir, ignore_errors=True)
