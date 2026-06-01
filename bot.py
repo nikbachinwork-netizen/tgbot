@@ -391,7 +391,7 @@ async def handle_iq_answer(message: Message, state: FSMContext):
             delta=10,
         )
         await message.reply(
-            f"Ну он забыл малеха. Ему можно. +10 очков пацану. (репутация: <b>{new_rep}</b>)",
+            f"Ну он забыл малеха. Ему можно. +10 очков пацану. Правильный ответ: <b>{data['correct_answer']}</b> (репутация: <b>{new_rep}</b>)",
             parse_mode="HTML",
         )
         return
@@ -516,7 +516,7 @@ async def handle_challenge_answer(message: Message):
             delta=10,
         )
         await message.reply(
-            f"Ну он забыл малеха. Ему можно. +10 очков пацану. (репутация: <b>{new_rep}</b>)",
+            f"Ну он забыл малеха. Ему можно. +10 очков пацану. Правильный ответ: <b>{challenge['correct_answer']}</b> (репутация: <b>{new_rep}</b>)",
             parse_mode="HTML",
         )
         return
