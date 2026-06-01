@@ -93,7 +93,7 @@ _GENERAL_IDS = set(range(89, 139))
 _MOVIE_IDS   = set(range(139, 159))
 _ART_IDS     = set(range(159, 179))
 _RAP_IDS     = set(range(179, 199))
-_GAMES_IDS   = set(range(199, 223))
+_GAMES_IDS   = set(range(199, 223)) | set(range(289, 319))
 _MUSIC_IDS   = set(range(223, 249))
 _IT_IDS      = set(range(249, 289))
 
