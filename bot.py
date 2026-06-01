@@ -274,14 +274,12 @@ async def handle_reputation(message: Message):
         return
 
     delta = 5 if message.text == "+" else -5
-    logging.info("REP: target=%s username=%r immune_check=%r", target.id, target.username, (target.username or "").lower() in _IMMUNE)
     new_rep, immune = _rep_change(
         user_id=target.id,
         username=target.username or "",
         full_name=target.full_name,
         delta=delta,
     )
-    logging.info("REP: immune=%s new_rep=%s", immune, new_rep)
 
     sign = "+" if delta > 0 else ""
     if immune:
