@@ -139,14 +139,13 @@ async def _send_track(message: Message, profile_key: str) -> None:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
-            "extractor_args": {"youtube": {"player_client": ["ios"]}},
         }
 
         loop = asyncio.get_event_loop()
 
         def _download():
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.download([f"ytsearch1:{track}"])
+                ydl.download([f"scsearch1:{track}"])
 
         await loop.run_in_executor(None, _download)
 
@@ -165,7 +164,7 @@ async def _send_track(message: Message, profile_key: str) -> None:
     except Exception as e:
         logging.error("Ошибка загрузки трека '%s': %s", track, e, exc_info=True)
         from urllib.parse import quote_plus
-        url = f"https://music.youtube.com/search?q={quote_plus(track)}"
+        url = f"https://soundcloud.com/search?q={quote_plus(track)}"
         await message.reply(
             f"{E_CAT} Не удалось скачать трек, вот ссылка:\n<b>{track}</b>\n🔎 {url}",
             parse_mode="HTML",
@@ -366,7 +365,7 @@ async def cmd_iq(message: Message, state: FSMContext):
     mark_question_used(question["id"])
 
     await state.set_state(IQState.waiting_for_answer)
-    await state.update_data(answers=[a.lower() for a in question["a"]], grade=question["grade"])
+    await state.update_data(answers=[a.lower() for a in question["a"]], grade=question["grade"], correct_answer=question["a"][0])
 
     await message.reply(
         f"📚 Вопрос ({_question_category(question)}):\n\n{question['q']}",
@@ -413,6 +412,7 @@ async def handle_iq_answer(message: Message, state: FSMContext):
         username = f"@{message.from_user.username}" if message.from_user.username else message.from_user.full_name
         await message.reply(
             f"Пользователь {E_RIGHT}{username}{E_LEFT} obosson.) "
+            f"Правильный ответ: <b>{data['correct_answer']}</b> "
             f"(репутация: <b>{new_rep}</b>)",
             parse_mode="HTML",
         )
@@ -424,14 +424,19 @@ _challenges: dict[tuple[int, int], dict] = {}
 
 async def _challenge_timeout(chat_id: int, user_id: int, username: str, full_name: str) -> None:
     await asyncio.sleep(30)
-    if _challenges.pop((chat_id, user_id), None) is None:
+    challenge = _challenges.pop((chat_id, user_id), None)
+    if challenge is None:
         return
     name = f"@{username}" if username else full_name
     new_rep, immune = _rep_change(user_id=user_id, username=username, full_name=full_name, delta=-10)
+    correct_answer = challenge.get("correct_answer", "?")
     if immune:
         text = f"⏰ Время вышло! 🛡 {name} неприкосновенен. Репутация +100 → <b>{new_rep}</b>"
     else:
-        text = f"⏰ Время вышло! Пользователь {E_RIGHT}{name}{E_LEFT} obosson.) (репутация: <b>{new_rep}</b>)"
+        text = (
+            f"⏰ Время вышло! Пользователь {E_RIGHT}{name}{E_LEFT} obosson.) "
+            f"Правильный ответ: <b>{correct_answer}</b> (репутация: <b>{new_rep}</b>)"
+        )
     await bot.send_message(chat_id, text, parse_mode="HTML")
 
 
@@ -474,6 +479,7 @@ async def cmd_challenge(message: Message):
     )
     _challenges[key] = {
         "answers": [a.lower() for a in question["a"]],
+        "correct_answer": question["a"][0],
         "username": target_username,
         "full_name": target_full_name,
         "task": task,
@@ -530,6 +536,7 @@ async def handle_challenge_answer(message: Message):
     else:
         await message.reply(
             f"Пользователь {E_RIGHT}{name}{E_LEFT} obosson.) "
+            f"Правильный ответ: <b>{challenge['correct_answer']}</b> "
             f"(репутация: <b>{new_rep}</b>)",
             parse_mode="HTML",
         )
