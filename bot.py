@@ -95,6 +95,7 @@ _ART_IDS     = set(range(159, 179))
 _RAP_IDS     = set(range(179, 199))
 _GAMES_IDS   = set(range(199, 223))
 _MUSIC_IDS   = set(range(223, 249))
+_IT_IDS      = set(range(249, 289))
 
 
 def _question_category(q: dict) -> str:
@@ -106,6 +107,7 @@ def _question_category(q: dict) -> str:
     if qid in _RAP_IDS:     return "Рэп и хип-хоп"
     if qid in _GAMES_IDS:   return "Игры"
     if qid in _MUSIC_IDS:   return "Музыка"
+    if qid in _IT_IDS:      return "IT"
     return f"{q['grade']} класс"
 
 
