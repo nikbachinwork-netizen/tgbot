@@ -92,18 +92,20 @@ _ANIME_IDS   = set(range(69, 89))
 _GENERAL_IDS = set(range(89, 139))
 _MOVIE_IDS   = set(range(139, 159))
 _ART_IDS     = set(range(159, 179))
+_RAP_IDS     = set(range(179, 199))
+_GAMES_IDS   = set(range(199, 223))
+_MUSIC_IDS   = set(range(223, 249))
 
 
 def _question_category(q: dict) -> str:
     qid = q["id"]
-    if qid in _ANIME_IDS:
-        return "Аниме"
-    if qid in _GENERAL_IDS:
-        return "Эрудиция"
-    if qid in _MOVIE_IDS:
-        return "Кино"
-    if qid in _ART_IDS:
-        return "Искусство"
+    if qid in _ANIME_IDS:   return "Аниме"
+    if qid in _GENERAL_IDS: return "Эрудиция"
+    if qid in _MOVIE_IDS:   return "Кино"
+    if qid in _ART_IDS:     return "Искусство"
+    if qid in _RAP_IDS:     return "Рэп и хип-хоп"
+    if qid in _GAMES_IDS:   return "Игры"
+    if qid in _MUSIC_IDS:   return "Музыка"
     return f"{q['grade']} класс"
 
 
@@ -137,7 +139,7 @@ async def _send_track(message: Message, profile_key: str) -> None:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
-            "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
+            "extractor_args": {"youtube": {"player_client": ["ios"]}},
             **({"cookiefile": COOKIES_PATH} if COOKIES_PATH else {}),
         }
 
