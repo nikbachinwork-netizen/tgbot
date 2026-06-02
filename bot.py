@@ -11,7 +11,10 @@ from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand, FSInputFile, Message
+from aiogram.types import (
+    BotCommand, CallbackQuery, FSInputFile,
+    InlineKeyboardButton, InlineKeyboardMarkup, Message,
+)
 
 from config import BOT_TOKEN
 from aiogram import BaseMiddleware
@@ -96,6 +99,7 @@ _RAP_IDS     = set(range(179, 199))
 _GAMES_IDS   = set(range(199, 223)) | set(range(289, 319))
 _MUSIC_IDS   = set(range(223, 249))
 _IT_IDS      = set(range(249, 289))
+_MEME_IDS    = set(range(319, 339))
 
 
 def _question_category(q: dict) -> str:
@@ -108,6 +112,7 @@ def _question_category(q: dict) -> str:
     if qid in _GAMES_IDS:   return "Игры"
     if qid in _MUSIC_IDS:   return "Музыка"
     if qid in _IT_IDS:      return "IT"
+    if qid in _MEME_IDS:    return "Мемы"
     return f"{q['grade']} класс"
 
 
@@ -544,6 +549,204 @@ async def handle_challenge_answer(message: Message):
         )
 
 
+# --------------- PvP ---------------
+
+# ожидающие принятия: (chat_id, challenger_id) -> данные
+_pvp_pending: dict[tuple[int, int], dict] = {}
+
+# активные бои: chat_id -> данные
+_pvp_active: dict[int, dict] = {}
+
+
+async def _pvp_accept_timeout(chat_id: int, challenger_id: int) -> None:
+    await asyncio.sleep(60)
+    data = _pvp_pending.pop((chat_id, challenger_id), None)
+    if data is None:
+        return
+    target_name = f"@{data['target_username']}" if data["target_username"] else data["target_full_name"]
+    await bot.send_message(chat_id, f"⏰ {target_name} не принял вызов. PvP отменён.")
+
+
+async def _pvp_game_timeout(chat_id: int) -> None:
+    await asyncio.sleep(30)
+    data = _pvp_active.pop(chat_id, None)
+    if data is None:
+        return
+    for uid, uname, fname in [
+        (data["challenger_id"], data["challenger_username"], data["challenger_full_name"]),
+        (data["target_id"],     data["target_username"],     data["target_full_name"]),
+    ]:
+        _rep_change(user_id=uid, username=uname, full_name=fname, delta=-10)
+    await bot.send_message(
+        chat_id,
+        f"⏰ Никто не ответил вовремя! Оба проиграли по -10 репутации.\n"
+        f"Правильный ответ: <b>{data['correct_answer']}</b>",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("pvp"))
+async def cmd_pvp(message: Message):
+    if message.chat.id in _pvp_active:
+        await message.reply("В этом чате уже идёт PvP!")
+        return
+
+    if message.reply_to_message:
+        target = message.reply_to_message.from_user
+        if target.is_bot or target.id == message.from_user.id:
+            await message.reply("Нельзя вызвать себя или бота.")
+            return
+        target_id       = target.id
+        target_username = target.username or ""
+        target_full_name = target.full_name
+    else:
+        args = message.text.split(maxsplit=1)
+        if len(args) < 2:
+            await message.reply("Укажи пользователя: /pvp @username или ответь на его сообщение.")
+            return
+        row = get_user_by_username(args[1].strip())
+        if not row:
+            await message.reply("Не знаю такого пользователя — он должен хоть раз написать в чате.")
+            return
+        target_id, target_username, target_full_name = row
+
+    key = (message.chat.id, message.from_user.id)
+    if key in _pvp_pending:
+        await message.reply("У тебя уже есть активный вызов!")
+        return
+
+    target_name    = f"@{target_username}" if target_username else target_full_name
+    challenger_name = message.from_user.full_name
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Принять",  callback_data=f"pvp_accept:{message.from_user.id}:{target_id}"),
+        InlineKeyboardButton(text="❌ Отказать", callback_data=f"pvp_decline:{message.from_user.id}:{target_id}"),
+    ]])
+
+    task = asyncio.create_task(_pvp_accept_timeout(message.chat.id, message.from_user.id))
+    _pvp_pending[key] = {
+        "target_id":           target_id,
+        "target_username":     target_username,
+        "target_full_name":    target_full_name,
+        "challenger_username": message.from_user.username or "",
+        "challenger_full_name": message.from_user.full_name,
+        "task": task,
+    }
+
+    await message.reply(
+        f"⚔️ <b>{challenger_name}</b> вызывает {target_name} на PvP!\n"
+        f"{target_name}, принимаешь вызов?",
+        reply_markup=keyboard,
+        parse_mode="HTML",
+    )
+
+
+@dp.callback_query(F.data.startswith("pvp_"))
+async def handle_pvp_callback(callback: CallbackQuery):
+    parts        = callback.data.split(":")
+    action       = parts[0]
+    challenger_id = int(parts[1])
+    target_id    = int(parts[2])
+
+    if callback.from_user.id != target_id:
+        await callback.answer("Это не твой вызов!", show_alert=True)
+        return
+
+    key  = (callback.message.chat.id, challenger_id)
+    data = _pvp_pending.pop(key, None)
+    if data is None:
+        await callback.answer("Вызов устарел.", show_alert=True)
+        return
+
+    data["task"].cancel()
+    target_name    = f"@{data['target_username']}" if data["target_username"] else data["target_full_name"]
+    challenger_name = data["challenger_full_name"]
+
+    if action == "pvp_decline":
+        await callback.message.edit_text(
+            f"❌ {target_name} отказался от PvP.",
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if callback.message.chat.id in _pvp_active:
+        await callback.answer("В чате уже идёт другой PvP!", show_alert=True)
+        return
+
+    used = get_used_question_ids()
+    available = [q for q in QUESTIONS if q["id"] not in used]
+    if not available:
+        reset_used_questions()
+        available = QUESTIONS[:]
+    question = random.choice(available)
+    mark_question_used(question["id"])
+
+    game_task = asyncio.create_task(_pvp_game_timeout(callback.message.chat.id))
+    _pvp_active[callback.message.chat.id] = {
+        "challenger_id":       challenger_id,
+        "challenger_username": data["challenger_username"],
+        "challenger_full_name": data["challenger_full_name"],
+        "target_id":           target_id,
+        "target_username":     data["target_username"],
+        "target_full_name":    data["target_full_name"],
+        "answers":             [a.lower() for a in question["a"]],
+        "correct_answer":      question["a"][0],
+        "task":                game_task,
+    }
+
+    await callback.message.edit_text(
+        f"⚔️ PvP: <b>{challenger_name}</b> vs <b>{target_name}</b>\n\n"
+        f"📚 Вопрос ({_question_category(question)}):\n\n<b>{question['q']}</b>\n\n"
+        f"⏰ <b>30 секунд!</b> Кто первый ответит правильно — победит!",
+        parse_mode="HTML",
+    )
+    await callback.answer()
+
+
+@dp.message(
+    F.text, ~F.text.startswith("/"),
+    lambda m: m.chat.id in _pvp_active
+    and m.from_user.id in (
+        _pvp_active[m.chat.id]["challenger_id"],
+        _pvp_active[m.chat.id]["target_id"],
+    ),
+)
+async def handle_pvp_answer(message: Message):
+    chat_id = message.chat.id
+    pvp = _pvp_active[chat_id]
+
+    if message.text.lower().strip() not in pvp["answers"]:
+        return
+
+    pvp = _pvp_active.pop(chat_id)
+    pvp["task"].cancel()
+
+    winner_id       = message.from_user.id
+    winner_username = message.from_user.username or ""
+    winner_full_name = message.from_user.full_name
+    winner_name     = f"@{winner_username}" if winner_username else winner_full_name
+
+    if winner_id == pvp["challenger_id"]:
+        loser_id, loser_username, loser_full_name = (
+            pvp["target_id"], pvp["target_username"], pvp["target_full_name"]
+        )
+    else:
+        loser_id, loser_username, loser_full_name = (
+            pvp["challenger_id"], pvp["challenger_username"], pvp["challenger_full_name"]
+        )
+    loser_name = f"@{loser_username}" if loser_username else loser_full_name
+
+    winner_rep, _ = _rep_change(user_id=winner_id, username=winner_username, full_name=winner_full_name, delta=15)
+    loser_rep,  _ = _rep_change(user_id=loser_id,  username=loser_username,  full_name=loser_full_name,  delta=-15)
+
+    await message.reply(
+        f"🏆 <b>{winner_name}</b> победил в PvP! +15 → <b>{winner_rep}</b>\n"
+        f"😔 <b>{loser_name}</b> проиграл. -15 → <b>{loser_rep}</b>",
+        parse_mode="HTML",
+    )
+
+
 @dp.message(Command("pray"))
 async def cmd_pray(message: Message):
     increment_prayer(
@@ -638,6 +841,7 @@ async def main():
         BotCommand(command="pray",      description="Помолиться беседе"),
         BotCommand(command="prays",     description="Счётчик молитв"),
         BotCommand(command="dota",      description="Случайный герой и предмет для игры"),
+        BotCommand(command="pvp",       description="Вызов на дуэль вопросов: /pvp @username"),
     ])
     await dp.start_polling(bot)
 
