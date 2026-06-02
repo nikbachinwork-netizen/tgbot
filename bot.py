@@ -771,7 +771,7 @@ async def cmd_prays(message: Message):
     medals = ["🥇", "🥈", "🥉"]
     for i, (full_name, username, count) in enumerate(rows, start=1):
         prefix = medals[i - 1] if i <= 3 else f"{i}."
-        name = f"@{username}" if username else full_name
+        name = full_name or username
         lines.append(f"{prefix} {name} — <b>{count}</b>")
 
     await message.reply("\n".join(lines), parse_mode="HTML")
