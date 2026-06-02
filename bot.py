@@ -45,25 +45,26 @@ class UserTrackerMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
-_noflood_mode: bool = False
+_noflood_chats: set[int] = set()
 _NOFLOOD_ALLOWED = frozenset({"/pray", "/prays", "/top", "/recommend", "/dota"})
 
 
 class NoFloodMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
-        global _noflood_mode
         text = (getattr(event, "text", None) or "").strip()
         username = (getattr(getattr(event, "from_user", None), "username", None) or "").lower()
+        chat_id = getattr(getattr(event, "chat", None), "id", None)
 
         if text == "!noflood" and username == "nokein":
-            _noflood_mode = not _noflood_mode
-            if _noflood_mode:
-                await event.reply(f"Комендантский час. {E_CAT}", parse_mode="HTML")
-            else:
+            if chat_id in _noflood_chats:
+                _noflood_chats.discard(chat_id)
                 await event.reply("🔔 Noflood выключен.")
+            else:
+                _noflood_chats.add(chat_id)
+                await event.reply(f"Комендантский час. {E_CAT}", parse_mode="HTML")
             return
 
-        if _noflood_mode and text.startswith("/"):
+        if chat_id in _noflood_chats and text.startswith("/"):
             cmd = text.split()[0].split("@")[0].lower()
             if cmd not in _NOFLOOD_ALLOWED:
                 return
