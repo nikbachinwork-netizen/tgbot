@@ -181,7 +181,7 @@ async def _send_track(message: Message, profile_key: str) -> None:
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     await message.reply(
-        f"{E_CAT} че зыришь.)\n\n"
+       "че зыришь.)\n\n"
         "Команды:\n"
         "/recommend — случайный трек для тебя\n"
         "/recommend &lt;имя&gt; — трек для конкретного человека\n"
