@@ -51,12 +51,23 @@ _NOFLOOD_ALLOWED = frozenset({"/pray", "/prays", "/top", "/recommend", "/dota"})
 
 class NoFloodMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
-        if _noflood_mode:
-            text = (getattr(event, "text", None) or "").strip()
-            if text.startswith("/"):
-                cmd = text.split()[0].split("@")[0].lower()
-                if cmd not in _NOFLOOD_ALLOWED:
-                    return
+        global _noflood_mode
+        text = (getattr(event, "text", None) or "").strip()
+        username = (getattr(getattr(event, "from_user", None), "username", None) or "").lower()
+
+        if text == "!noflood" and username == "nokein":
+            _noflood_mode = not _noflood_mode
+            if _noflood_mode:
+                await event.reply(f"Комендантский час. {E_CAT}", parse_mode="HTML")
+            else:
+                await event.reply("🔔 Noflood выключен.")
+            return
+
+        if _noflood_mode and text.startswith("/"):
+            cmd = text.split()[0].split("@")[0].lower()
+            if cmd not in _NOFLOOD_ALLOWED:
+                return
+
         return await handler(event, data)
 
 
@@ -834,17 +845,6 @@ async def cmd_dota(message: Message):
     await message.reply(f"Я думаю тебе стоит сыграть на {hero} и взять на него {item}")
 
 
-@dp.message(F.text == "!noflood")
-async def cmd_noflood(message: Message):
-    if (message.from_user.username or "").lower() != "nokein":
-        return
-    global _noflood_mode
-    _noflood_mode = not _noflood_mode
-    if _noflood_mode:
-        await message.reply(f"Комендантский час. {E_CAT}", parse_mode="HTML")
-    else:
-        await message.reply("🔔 Noflood выключен.")
-
 
 @dp.message(F.text.startswith("/"))
 async def unknown_command(message: Message):
@@ -856,8 +856,8 @@ async def unknown_command(message: Message):
 
 async def main():
     init_db()
+    dp.message.outer_middleware(NoFloodMiddleware())
     dp.message.middleware(UserTrackerMiddleware())
-    dp.message.middleware(NoFloodMiddleware())
     await bot.set_my_commands([
         BotCommand(command="recommend", description="Случайный трек для тебя (или /recommend <имя>)"),
         BotCommand(command="profile",   description="Музыкальный профиль (или /profile <имя>)"),
