@@ -100,6 +100,7 @@ _GAMES_IDS   = set(range(199, 223)) | set(range(289, 319))
 _MUSIC_IDS   = set(range(223, 249))
 _IT_IDS      = set(range(249, 289))
 _MEME_IDS    = set(range(319, 339))
+_SONGS_IDS   = set(range(339, 359))
 
 
 def _question_category(q: dict) -> str:
@@ -113,6 +114,7 @@ def _question_category(q: dict) -> str:
     if qid in _MUSIC_IDS:   return "Музыка"
     if qid in _IT_IDS:      return "IT"
     if qid in _MEME_IDS:    return "Мемы"
+    if qid in _SONGS_IDS:   return "Угадай песню"
     return f"{q['grade']} класс"
 
 
