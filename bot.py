@@ -944,7 +944,7 @@ async def main():
     init_db()
     dp.message.outer_middleware(NoFloodMiddleware())
     dp.message.middleware(UserTrackerMiddleware())
-    dp.message.middleware(MessageSaverMiddleware())
+    dp.message.outer_middleware(MessageSaverMiddleware())
     await bot.set_my_commands([
         BotCommand(command="recommend", description="Случайный трек для тебя (или /recommend <имя>)"),
         BotCommand(command="profile",   description="Музыкальный профиль (или /profile <имя>)"),
