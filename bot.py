@@ -1,9 +1,11 @@
 import asyncio
+import json
 import logging
 import os
 import random
 import shutil
 import tempfile
+from datetime import datetime, timedelta, timezone
 
 import yt_dlp
 from aiogram import Bot, Dispatcher, F
@@ -16,13 +18,16 @@ from aiogram.types import (
     InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
-from config import BOT_TOKEN
+from groq import AsyncGroq
+
+from config import BOT_TOKEN, GROQ_API_KEY
 from aiogram import BaseMiddleware
 from database import (
     init_db, get_reputation, change_reputation, get_top,
     get_used_question_ids, mark_question_used, reset_used_questions,
     increment_prayer, get_prayer_top, get_prayer_total,
     get_user_by_username, register_user,
+    save_message, get_messages_for_range, count_messages_for_range,
 )
 from profiles import PROFILES, USERS
 from questions import QUESTIONS
@@ -44,6 +49,19 @@ class UserTrackerMiddleware(BaseMiddleware):
             register_user(user.id, user.username or "", user.full_name)
         return await handler(event, data)
 
+
+class MessageSaverMiddleware(BaseMiddleware):
+    async def __call__(self, handler, event, data):
+        text = getattr(event, "text", None)
+        user = getattr(event, "from_user", None)
+        chat = getattr(event, "chat", None)
+        if text and user and not user.is_bot and chat and not text.startswith("/"):
+            ts = int(event.date.timestamp()) if event.date else int(datetime.now(timezone.utc).timestamp())
+            save_message(chat.id, user.id, user.full_name, text, ts)
+        return await handler(event, data)
+
+
+groq_client = AsyncGroq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 _noflood_chats: set[int] = set()
 _NOFLOOD_ALLOWED = frozenset({"/pray", "/prays", "/top", "/recommend", "/dota"})
@@ -847,6 +865,73 @@ async def cmd_dota(message: Message):
 
 
 
+@dp.message(Command("digest"))
+async def cmd_digest(message: Message):
+    if not groq_client:
+        await message.reply("GROQ_API_KEY не настроен.")
+        return
+
+    args = message.text.split(maxsplit=1)
+    now = datetime.now(timezone.utc)
+
+    if len(args) > 1 and args[1].strip().lower() == "today":
+        target = now.date()
+        label = f"сегодня {target.strftime('%d.%m.%Y')}"
+    else:
+        target = (now - timedelta(days=1)).date()
+        label = f"вчера {target.strftime('%d.%m.%Y')}"
+
+    ts_from = int(datetime(target.year, target.month, target.day, tzinfo=timezone.utc).timestamp())
+    ts_to   = ts_from + 86400
+
+    total = count_messages_for_range(message.chat.id, ts_from, ts_to)
+    if total == 0:
+        await message.reply(f"За {label} сообщений не найдено.")
+        return
+
+    rows = get_messages_for_range(message.chat.id, ts_from, ts_to)
+    # Ограничиваем до 600 сообщений, чтобы не переполнить контекст
+    sample = rows if len(rows) <= 600 else random.sample(rows, 600)
+    chat_text = "\n".join(f"{name}: {text}" for name, text in sample)
+
+    wait = await message.reply("⏳ Анализирую переписку...")
+
+    prompt = (
+        "Ты анализируешь переписку в Telegram-чате. "
+        "Сгруппируй её по темам. Для каждой темы придумай короткое название (3–6 слов), "
+        "подбери подходящее эмодзи и укажи примерное количество сообщений. "
+        "Верни ТОЛЬКО валидный JSON-массив, без пояснений, в виде:\n"
+        '[{"emoji":"📱","topic":"Название темы","count":15}, ...]\n'
+        "Выдели 3–7 самых обсуждаемых тем. Мелкие разговоры объединяй.\n\n"
+        f"Переписка:\n{chat_text}"
+    )
+
+    try:
+        resp = await groq_client.chat.completions.create(
+            model="llama3-70b-8192",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=512,
+        )
+        raw = resp.choices[0].message.content.strip()
+        # Вырезаем JSON даже если модель добавила текст вокруг
+        start, end = raw.find("["), raw.rfind("]")
+        topics = json.loads(raw[start:end + 1]) if start != -1 else []
+    except Exception as e:
+        logging.error("Groq error: %s", e)
+        await wait.delete()
+        await message.reply("Не удалось получить ответ от AI. Попробуй позже.")
+        return
+
+    await wait.delete()
+
+    lines = [f"📆 <b>Что обсуждалось {label}</b>", f"Всего написано <b>{total}</b> сообщений\n"]
+    for t in topics:
+        lines.append(f"{t.get('emoji','•')} {t.get('topic','')} ({t.get('count','?')} сообщений)")
+
+    await message.reply("\n".join(lines), parse_mode="HTML")
+
+
 @dp.message(F.text.startswith("/"))
 async def unknown_command(message: Message):
     await message.reply(
@@ -859,6 +944,7 @@ async def main():
     init_db()
     dp.message.outer_middleware(NoFloodMiddleware())
     dp.message.middleware(UserTrackerMiddleware())
+    dp.message.middleware(MessageSaverMiddleware())
     await bot.set_my_commands([
         BotCommand(command="recommend", description="Случайный трек для тебя (или /recommend <имя>)"),
         BotCommand(command="profile",   description="Музыкальный профиль (или /profile <имя>)"),
@@ -873,6 +959,7 @@ async def main():
         BotCommand(command="prays",     description="Счётчик молитв"),
         BotCommand(command="dota",      description="Случайный герой и предмет для игры"),
         BotCommand(command="pvp",       description="Вызов на дуэль вопросов: /pvp @username"),
+        BotCommand(command="digest",    description="Что обсуждалось вчера (/digest today — сегодня)"),
     ])
     await dp.start_polling(bot)
 

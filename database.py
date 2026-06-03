@@ -28,7 +28,45 @@ def init_db():
                 count     INTEGER NOT NULL DEFAULT 0
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id   INTEGER NOT NULL,
+                user_id   INTEGER,
+                full_name TEXT,
+                text      TEXT,
+                ts        INTEGER NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages (chat_id, ts)")
         conn.commit()
+
+
+def save_message(chat_id: int, user_id: int, full_name: str, text: str, ts: int) -> None:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO messages (chat_id, user_id, full_name, text, ts) VALUES (?, ?, ?, ?, ?)",
+            (chat_id, user_id, full_name, text, ts),
+        )
+        conn.commit()
+
+
+def get_messages_for_range(chat_id: int, ts_from: int, ts_to: int) -> list[tuple]:
+    """Возвращает (full_name, text) за указанный диапазон unix-timestamp."""
+    with sqlite3.connect(DB_PATH) as conn:
+        return conn.execute(
+            "SELECT full_name, text FROM messages WHERE chat_id = ? AND ts >= ? AND ts < ? ORDER BY ts",
+            (chat_id, ts_from, ts_to),
+        ).fetchall()
+
+
+def count_messages_for_range(chat_id: int, ts_from: int, ts_to: int) -> int:
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM messages WHERE chat_id = ? AND ts >= ? AND ts < ?",
+            (chat_id, ts_from, ts_to),
+        ).fetchone()
+        return row[0] if row else 0
 
 
 def increment_prayer(user_id: int, username: str, full_name: str) -> int:
