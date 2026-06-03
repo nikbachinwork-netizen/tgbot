@@ -908,7 +908,7 @@ async def cmd_digest(message: Message):
 
     try:
         resp = await groq_client.chat.completions.create(
-            model="llama3-70b-8192",
+            model="llama-3.3-70b-versatile",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.3,
             max_tokens=512,
@@ -920,7 +920,7 @@ async def cmd_digest(message: Message):
     except Exception as e:
         logging.error("Groq error: %s", e)
         await wait.delete()
-        await message.reply("Не удалось получить ответ от AI. Попробуй позже.")
+        await message.reply(f"Не удалось получить ответ от AI: <code>{e}</code>", parse_mode="HTML")
         return
 
     await wait.delete()
