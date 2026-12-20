@@ -228,17 +228,25 @@ async def _send_track(message: Message, profile_key: str) -> None:
         loop = asyncio.get_event_loop()
 
         def _download():
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.download([f"scsearch1:{track}"])
+            errors = []
+            for source in (f"scsearch1:{track}", f"ytsearch1:{track}"):
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        ydl.download([source])
+                    files = [name for name in os.listdir(tmpdir) if not name.endswith(('.part', '.ytdl'))]
+                    if files:
+                        return files[0]
+                except Exception as error:
+                    errors.append(f"{source}: {error}")
+                    logging.warning("Не удалось скачать '%s' через %s: %s", track, source, error)
+            raise FileNotFoundError("Не удалось скачать трек ни через SoundCloud, ни через YouTube")
 
-        await loop.run_in_executor(None, _download)
+        filename = await loop.run_in_executor(None, _download)
+        filepath = os.path.join(tmpdir, filename)
+        if not os.path.isfile(filepath):
+            raise FileNotFoundError("yt-dlp не создал аудиофайл")
 
-        files = os.listdir(tmpdir)
-        if not files:
-            raise FileNotFoundError("yt-dlp ничего не скачал")
-
-        filepath = os.path.join(tmpdir, files[0])
-        audio = FSInputFile(filepath, filename=f"{track}.{files[0].rsplit('.', 1)[-1]}")
+        audio = FSInputFile(filepath, filename=f"{track}.{filename.rsplit('.', 1)[-1]}")
         await message.reply_audio(
             audio=audio,
             performer=performer,
@@ -248,7 +256,7 @@ async def _send_track(message: Message, profile_key: str) -> None:
     except Exception as e:
         logging.error("Ошибка загрузки трека '%s': %s", track, e, exc_info=True)
         from urllib.parse import quote_plus
-        url = f"https://soundcloud.com/search?q={quote_plus(track)}"
+        url = f"https://www.youtube.com/results?search_query={quote_plus(track)}"
         await message.reply(
             f"{E_CAT} Не удалось скачать трек, вот ссылка:\n<b>{track}</b>\n🔎 {url}",
             parse_mode="HTML",
