@@ -1,4 +1,7 @@
 import asyncio
+import re
+import unicodedata
+from difflib import SequenceMatcher
 import json
 import logging
 import os
@@ -20,7 +23,7 @@ from aiogram.types import (
 
 from groq import AsyncGroq
 
-from config import BOT_TOKEN, GROQ_API_KEY
+from config import BOT_TOKEN
 from aiogram import BaseMiddleware
 from database import (
     init_db, get_reputation, change_reputation, get_top,
@@ -61,7 +64,34 @@ class MessageSaverMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
-groq_client = AsyncGroq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+
+
+def _normalize_answer(value: str) -> str:
+    """Нормализует ответ: регистр, ё/е, пунктуация и лишние пробелы."""
+    value = unicodedata.normalize("NFKC", value).lower().replace("ё", "е")
+    value = re.sub(r"[^\w]+", " ", value, flags=re.UNICODE)
+    return " ".join(value.split())
+
+
+def _answer_matches(user_answer: str, accepted_answers: list[str]) -> bool:
+    """Сверяет ответ с вариантами, допуская небольшие опечатки в словах."""
+    candidate = _normalize_answer(user_answer)
+    if not candidate:
+        return False
+
+    for answer in accepted_answers:
+        expected = _normalize_answer(answer)
+        if candidate == expected:
+            return True
+        # Учитываем пропущенные/перепутанные буквы, но не принимаем короткие
+        # и числовые ответы по приблизительному совпадению.
+        if candidate.isdigit() or expected.isdigit() or min(len(candidate), len(expected)) < 5:
+            continue
+        ratio = SequenceMatcher(None, candidate, expected).ratio()
+        max_len = max(len(candidate), len(expected))
+        if ratio >= (0.82 if max_len < 12 else 0.88):
+            return True
+    return False
 
 _noflood_chats: set[int] = set()
 _NOFLOOD_ALLOWED = frozenset({"/pray", "/prays", "/top", "/recommend", "/dota"})
@@ -419,7 +449,7 @@ async def cmd_iq(message: Message, state: FSMContext):
     mark_question_used(question["id"])
 
     await state.set_state(IQState.waiting_for_answer)
-    await state.update_data(answers=[a.lower() for a in question["a"]], grade=question["grade"], correct_answer=question["a"][0])
+    await state.update_data(answers=question["a"], grade=question["grade"], correct_answer=question["a"][0])
 
     await message.reply(
         f"📚 Вопрос ({_question_category(question)}):\n\n{question['q']}",
@@ -432,7 +462,7 @@ async def handle_iq_answer(message: Message, state: FSMContext):
     await state.clear()
 
     user_answer = message.text.lower().strip()
-    correct = user_answer in data["answers"]
+    correct = _answer_matches(user_answer, data["answers"])
     uname = (message.from_user.username or "").lower()
 
     if not correct and uname in _IMMUNE:
@@ -532,7 +562,7 @@ async def cmd_challenge(message: Message):
         _challenge_timeout(message.chat.id, target_id, target_username, target_full_name)
     )
     _challenges[key] = {
-        "answers": [a.lower() for a in question["a"]],
+        "answers": question["a"],
         "correct_answer": question["a"][0],
         "username": target_username,
         "full_name": target_full_name,
@@ -556,7 +586,7 @@ async def handle_challenge_answer(message: Message):
     challenge["task"].cancel()
 
     user_answer = message.text.lower().strip()
-    correct = user_answer in challenge["answers"]
+    correct = _answer_matches(user_answer, challenge["answers"])
     uname = (message.from_user.username or "").lower()
     name = f"@{message.from_user.username}" if message.from_user.username else message.from_user.full_name
 
@@ -737,7 +767,7 @@ async def handle_pvp_callback(callback: CallbackQuery):
         "target_id":           target_id,
         "target_username":     data["target_username"],
         "target_full_name":    data["target_full_name"],
-        "answers":             [a.lower() for a in question["a"]],
+        "answers":             question["a"],
         "correct_answer":      question["a"][0],
         "task":                game_task,
     }
@@ -763,7 +793,7 @@ async def handle_pvp_answer(message: Message):
     chat_id = message.chat.id
     pvp = _pvp_active[chat_id]
 
-    if message.text.lower().strip() not in pvp["answers"]:
+    if not _answer_matches(message.text, pvp["answers"]):
         return
 
     pvp = _pvp_active.pop(chat_id)
